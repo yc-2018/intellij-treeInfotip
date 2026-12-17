@@ -19,7 +19,7 @@
     <vendor url="https://github.com/yc-2018/intellij-treeInfotip">yc-2018</vendor>
 
     <!-- 插件版本（打包时由 gradle.properties 中的 pluginVersion 覆盖） -->
-    <version>7.3.0</version>
+    <version>7.3.1</version>
     <!-- please see https://confluence.jetbrains.com/display/IDEADEV/Build+Number+Ranges for description -->
     <idea-version since-build="223"/>
     <!-- 插件的描述 -->
@@ -81,6 +81,11 @@
 
     <!-- 插件的功能 -->
     <change-notes><![CDATA[
+      <ul>
+        <p>7.3.1</p>
+        <li>修复「文件成员」读注释时在父节点 / 兄弟节点已失效的情况下抛 NullPointerException（Cannot invoke "TextRange.getStartOffset()" because getTextRange() is null）的问题：读取文本范围和取文本前先检查元素是否有效、范围是否为空，拿不到就安全放弃这一段注释</li>
+        <li>Fixed a NullPointerException while reading comments in "File members" when a parent or sibling PSI element was invalid (getTextRange() returned null): validity and null text ranges are now checked before use, and the comment lookup safely gives up on that segment</li>
+      </ul>
       <ul>
         <p>7.3.0</p>
         <li>「文件成员」刷新按钮右边新增名称 / 备注互换按钮（双横箭头图标）：点一下备注排到名称前面、过长的备注只显示前 10 个字加省略号，再点一下换回来</li>

@@ -1,5 +1,6 @@
 package com.plugins.infotip.psi;
 
+import com.intellij.openapi.util.TextRange;
 import com.intellij.psi.PsiComment;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
@@ -117,13 +118,25 @@ public class PsiCommentUtils {
     private static PsiElement carrier(PsiElement element) {
         PsiElement current = element;
         for (int lifted = 0; lifted < MAX_LIFT; lifted++) {
+            if (!usable(current)) {
+                break;
+            }
             final PsiElement parent = current.getParent();
-            if (null == parent || parent instanceof PsiFile || !startsParent(parent, current)) {
+            if (!usable(parent) || parent instanceof PsiFile || !startsParent(parent, current)) {
                 break;
             }
             current = parent;
         }
         return current;
+    }
+
+    /**
+     * 元素还活着才拿得到它的文本范围。结构视图给的元素、以及遍历途中碰到的兄弟节点，
+     * 都可能因为文件刚被改过而已经失效，这时 {@code getTextRange()} 会返回 {@code null}
+     * （而不是抛异常），直接链式调 {@code getStartOffset()} 就是 7.3.0 报的那个 NPE。
+     */
+    private static boolean usable(PsiElement element) {
+        return null != element && element.isValid();
     }
 
     /**
@@ -142,18 +155,36 @@ public class PsiCommentUtils {
      * </p>
      */
     private static boolean startsParent(PsiElement parent, PsiElement current) {
-        final int start = parent.getTextRange().getStartOffset();
+        if (!usable(parent) || !usable(current)) {
+            return false;
+        }
+        final TextRange parentRange = parent.getTextRange();
+        if (null == parentRange) {
+            return false;
+        }
+        final int start = parentRange.getStartOffset();
         boolean crossedLine = false;
         PsiElement leaf = PsiTreeUtil.prevLeaf(current, true);
         for (int walked = 0; null != leaf && walked < MAX_WALK; walked++, leaf = PsiTreeUtil.prevLeaf(leaf, true)) {
+            if (!usable(leaf)) {
+                return false;
+            }
+            final TextRange range = leaf.getTextRange();
+            if (null == range) {
+                return false;
+            }
             //已经走出 parent 的范围，说明 current 就在 parent 的开头
-            if (leaf.getTextRange().getStartOffset() < start) {
+            if (range.getStartOffset() < start) {
                 return true;
             }
             if (null != PsiTreeUtil.getParentOfType(leaf, PsiComment.class, false)) {
                 continue;
             }
-            if (leaf.getText().indexOf('\n') >= 0) {
+            final String text = leaf.getText();
+            if (null == text) {
+                return false;
+            }
+            if (text.indexOf('\n') >= 0) {
                 crossedLine = true;
                 continue;
             }
@@ -182,6 +213,9 @@ public class PsiCommentUtils {
      */
     private static List<String> leadingComments(PsiElement element) {
         final List<String> result = new ArrayList<String>();
+        if (!usable(element)) {
+            return result;
+        }
         for (PsiElement child = element.getFirstChild(); null != child; child = child.getNextSibling()) {
             if (child instanceof PsiWhiteSpace) {
                 continue;
@@ -201,6 +235,9 @@ public class PsiCommentUtils {
         }
         PsiComment last = null;
         for (PsiElement leaf = PsiTreeUtil.prevLeaf(element, true); null != leaf; leaf = PsiTreeUtil.prevLeaf(leaf, true)) {
+            if (!usable(leaf)) {
+                break;
+            }
             if (leaf instanceof PsiWhiteSpace) {
                 final String text = leaf.getText();
                 if (null == text || blankLine(text)) {
@@ -239,11 +276,17 @@ public class PsiCommentUtils {
      * </p>
      */
     private static String trailingComment(PsiElement element) {
+        if (!usable(element)) {
+            return "";
+        }
         PsiElement leaf = element;
         while (null != leaf.getFirstChild()) {
             leaf = leaf.getFirstChild();
         }
         for (; null != leaf; leaf = PsiTreeUtil.nextLeaf(leaf, true)) {
+            if (!usable(leaf)) {
+                break;
+            }
             final String text = leaf.getText();
             //PSI 元素失效时 getText() 会返回 null（比如文件被删了）
             if (null == text) {
@@ -273,14 +316,25 @@ public class PsiCommentUtils {
      * 两个元素是否在同一行（中间没有换行符）
      */
     private static boolean onSameLine(PsiElement a, PsiElement b) {
-        if (null == a || null == b) {
+        if (!usable(a) || !usable(b)) {
             return false;
         }
-        final int end = Math.max(a.getTextRange().getEndOffset(), b.getTextRange().getEndOffset());
+        final TextRange aRange = a.getTextRange();
+        final TextRange bRange = b.getTextRange();
+        if (null == aRange || null == bRange) {
+            return false;
+        }
+        final int end = Math.max(aRange.getEndOffset(), bRange.getEndOffset());
         //从较早的元素往后走到较晚的元素，中间遇到换行就判否
-        for (PsiElement leaf = a.getTextRange().getStartOffset() < b.getTextRange().getStartOffset() ? a : b;
-             null != leaf && leaf.getTextRange().getStartOffset() < end;
-             leaf = PsiTreeUtil.nextLeaf(leaf, true)) {
+        for (PsiElement leaf = aRange.getStartOffset() < bRange.getStartOffset() ? a : b;
+             null != leaf; leaf = PsiTreeUtil.nextLeaf(leaf, true)) {
+            if (!usable(leaf)) {
+                return false;
+            }
+            final TextRange range = leaf.getTextRange();
+            if (null == range || range.getStartOffset() >= end) {
+                break;
+            }
             final String text = leaf.getText();
             if (null != text && text.indexOf('\n') >= 0) {
                 return false;
